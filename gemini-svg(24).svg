@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 128" width="500" height="128">
+  <defs>
+    <linearGradient id="hexGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#EA580C" />
+      <stop offset="100%" stop-color="#9A3412" />
+    </linearGradient>
+    <linearGradient id="plateGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+  </defs>
+
+  
+  <g transform="translate(16, 12)">
+    <polygon points="52,4 98,30 98,74 52,100 6,74 6,30" fill="url(#plateGrad)" stroke="url(#hexGrad)" stroke-width="6" stroke-linejoin="round" />
+    
+    
+    <path d="M32 36 L54 52 L32 68" fill="none" stroke="#F97316" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
+    <line x1="60" y1="68" x2="76" y2="68" stroke="#38BDF8" stroke-width="7" stroke-linecap="round" />
+  </g>
+
+  
+  <g font-family="&#39;JetBrains Mono&#39;, &#39;Cascadia Code&#39;, &#39;Segoe UI&#39;, system-ui, sans-serif">
+    <text x="142" y="81" font-size="52" font-weight="800" fill="#F8FAFC" letter-spacing="-1">
+      Ferrum<tspan fill="#F97316">Term</tspan>
+    </text>
+  </g>
+</svg>
