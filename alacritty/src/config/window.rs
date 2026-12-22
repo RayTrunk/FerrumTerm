@@ -370,7 +370,7 @@ mod tests {
 
         let identity = Identity::default();
         assert_eq!(identity.title, format!("FerrumTerm v{}", env!("CARGO_PKG_VERSION")));
-        assert_eq!(identity.title, "FerrumTerm v1.2.0");
+        assert_eq!(identity.title, "FerrumTerm v1.2.1");
         assert_eq!(identity.class.general, "FerrumTerm");
         assert_eq!(identity.class.instance, "FerrumTerm");
     }

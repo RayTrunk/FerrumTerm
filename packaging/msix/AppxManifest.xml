@@ -9,7 +9,7 @@
   <Identity
     Name="FerrumTerm.Terminal"
     Publisher="CN=FerrumTerm"
-    Version="1.2.0.0"
+    Version="1.2.1.0"
     ProcessorArchitecture="x64" />
 
   <Properties>

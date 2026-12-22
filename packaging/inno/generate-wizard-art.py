@@ -11,6 +11,7 @@ Pure Python standard library only (zero external dependencies).
 
 from __future__ import annotations
 
+import base64
 import html
 import math
 import os
@@ -25,6 +26,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 SVG_PATH = REPO_ROOT / "alacritty" / "windows" / "ferrumterm.svg"
+PNG_PATH = REPO_ROOT / "alacritty" / "windows" / "ferrumterm-256.png"
 CARGO_TOML_PATH = REPO_ROOT / "alacritty" / "Cargo.toml"
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
@@ -389,10 +391,11 @@ def build_sidebar_html(svg_text: str, version: str, scale: int) -> str:
     margin-bottom: {32 * s}px;
     filter: drop-shadow(0 {14 * s}px {28 * s}px rgba(0, 0, 0, 0.55));
   }}
-  .logo-wrap svg {{
+  .logo-wrap svg, .logo-wrap img {{
     display: block;
     width: 100%;
     height: 100%;
+    object-fit: contain;
   }}
   .wordmark {{
     color: #f1f5f9;
@@ -517,10 +520,11 @@ def build_small_html(svg_text: str, size: int) -> str:
     width: {icon_px}px;
     height: {icon_px}px;
   }}
-  .logo-wrap svg {{
+  .logo-wrap svg, .logo-wrap img {{
     display: block;
     width: 100%;
     height: 100%;
+    object-fit: contain;
   }}
 </style>
 </head>
@@ -602,16 +606,26 @@ def verify_bmp_file(path: Path, expected_w: int, expected_h: int) -> None:
         raise ValueError(f"BMP verification failed for {path.name}: {'; '.join(errors)}")
 
 
+def load_logo_markup() -> str:
+    if SVG_PATH.is_file():
+        return SVG_PATH.read_text(encoding="utf-8")
+    if PNG_PATH.is_file():
+        encoded = base64.b64encode(PNG_PATH.read_bytes()).decode("ascii")
+        return f'<img alt="FerrumTerm" src="data:image/png;base64,{encoded}">'
+    raise FileNotFoundError(f"Neither {SVG_PATH} nor {PNG_PATH} found")
+
+
 def main() -> int:
-    if not SVG_PATH.is_file():
-        print(f"ERROR: Source SVG not found: {SVG_PATH}", file=sys.stderr)
+    try:
+        svg_text = load_logo_markup()
+    except FileNotFoundError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     if not CARGO_TOML_PATH.is_file():
         print(f"ERROR: Cargo.toml not found: {CARGO_TOML_PATH}", file=sys.stderr)
         return 1
 
     edge = find_msedge()
-    svg_text = SVG_PATH.read_text(encoding="utf-8")
     version = read_cargo_version(CARGO_TOML_PATH)
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
