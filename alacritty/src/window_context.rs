@@ -1093,13 +1093,24 @@ impl WindowContext {
             .new_tab_rect
             .or(self.tab_bar.layout.profile_btn_rect)
             .map_or(0.0, |rect| rect.x);
+        let max_label_cols = self
+            .tab_bar
+            .profile_menu
+            .options
+            .iter()
+            .map(|opt| unicode_width::UnicodeWidthStr::width(opt.label.as_str()))
+            .max()
+            .unwrap_or(0);
         self.tab_bar.profile_menu.layout = ProfileMenuLayout::compute(
             anchor_x,
             size_info.top_inset(),
             size_info.width(),
             size_info.height(),
             scale_factor,
+            size_info.cell_width(),
+            size_info.cell_height(),
             self.tab_bar.profile_menu.options.len(),
+            max_label_cols,
         );
     }
 

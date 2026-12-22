@@ -1,15 +1,16 @@
-FerrumTerm — LICENSE & THIRD-PARTY NOTICES
+﻿FerrumTerm — LICENSE & THIRD-PARTY NOTICES
 ================================================================================
 
-FerrumTerm is a GPU-accelerated terminal emulator for Windows built upon Alacritty.
+FerrumTerm is a GPU-accelerated terminal emulator for Windows.
 
 License Overview:
-- Base Terminal Emulator (Alacritty): Apache License, Version 2.0 (Apache-2.0)
-- FerrumTerm Additions & Enhancements: Dual-licensed under MIT OR Apache-2.0
+- Core Terminal Engine: Apache License, Version 2.0 (Apache-2.0)
+- FerrumTerm Modules & Enhancements: Dual-licensed under MIT OR Apache-2.0
 - Embedded Libraries & Assets:
     * resvg — Mozilla Public License 2.0 (MPL-2.0)
     * Lucide Icons (via Iconify) — ISC License (ISC)
-- Bundled Terminal Fonts (JetBrains Mono, Cascadia Mono, Fira Code):
+- Bundled Terminal Fonts (JetBrains Mono, Cascadia Mono, Fira Code,
+  IBM Plex Mono, Hack, Source Code Pro, Geist Mono, Inconsolata):
     * SIL Open Font License 1.1 (OFL-1.1)
 
 Complete copies of all license and third-party notice files (LICENSE-APACHE,

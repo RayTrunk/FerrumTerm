@@ -5,7 +5,7 @@
 <h1 align="center">FerrumTerm</h1>
 
 <p align="center">
-  <strong>GPU-accelerated Windows terminal emulator — a modern fork of <a href="https://github.com/alacritty/alacritty">Alacritty</a></strong><br>
+  <strong>GPU-accelerated Windows terminal emulator</strong><br>
   Built in Rust · Companion terminal to <a href="https://github.com/RayTrunk/FerrumFS">FerrumFS</a>
 </p>
 
@@ -13,7 +13,7 @@
 
 ## About
 
-**FerrumTerm** is a Windows-focused fork of [Alacritty](https://github.com/alacritty/alacritty) that keeps Alacritty's GPU-accelerated OpenGL terminal engine while adding modern daily-driver UX features out of the box:
+**FerrumTerm** is a fast, GPU-accelerated Windows terminal emulator built in Rust with an OpenGL rendering engine and modern daily-driver UX features out of the box:
 
 - **Native Multi-Tab Bar** — Drag-and-drop tab reordering, inline tab renaming, overflow scrolling, and a Shell Profile dropdown (PowerShell 7, Windows PowerShell, CMD, WSL).
 - **Split Panes** — Vertical (`Ctrl+Shift+D`) and horizontal (`Ctrl+Shift+E`) splits inside any tab with click-to-focus, smart close, and independent PTY lifecycles.
@@ -70,12 +70,12 @@ The release binary is written to `target\release\ferrumterm.exe`.
 
 ## Configuration
 
-FerrumTerm stores its configuration at `%APPDATA%\ferrumterm\ferrumterm.toml` (and automatically falls back to a legacy `%APPDATA%\faroterm\faroterm.toml` if present). Most options can be configured live via `Ctrl+,`.
+FerrumTerm stores its configuration at `%APPDATA%\ferrumterm\ferrumterm.toml`. Most options can be configured live via `Ctrl+,`.
 
 ---
 
-## Credits & License
+## License
 
-FerrumTerm is a fork of [Alacritty](https://github.com/alacritty/alacritty) (Apache License 2.0). FerrumTerm additions are dual-licensed under `MIT OR Apache-2.0`. Bundled fonts are licensed under `SIL OFL 1.1`, and bundled Lucide UI icons under `ISC`.
+FerrumTerm is licensed under the **Apache License 2.0** (`MIT OR Apache-2.0` for original FerrumTerm modules). Bundled fonts are licensed under `SIL OFL 1.1`, and bundled Lucide UI icons under `ISC`.
 
 See [LICENSE-APACHE](./LICENSE-APACHE), [LICENSE-MIT](./LICENSE-MIT), and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for full notices.

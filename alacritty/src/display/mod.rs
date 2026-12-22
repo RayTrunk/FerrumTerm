@@ -2068,13 +2068,24 @@ impl Display {
             .or(tab_bar.layout.profile_btn_rect)
             .map_or(0.0, |rect| rect.x);
 
+        let max_label_cols = tab_bar
+            .profile_menu
+            .options
+            .iter()
+            .map(|opt| unicode_width::UnicodeWidthStr::width(opt.label.as_str()))
+            .max()
+            .unwrap_or(0);
+
         tab_bar.profile_menu.layout = ProfileMenuLayout::compute(
             anchor_x,
             size_info.top_inset(),
             size_info.width(),
             size_info.height(),
             scale_factor,
+            size_info.cell_width(),
+            size_info.cell_height(),
             tab_bar.profile_menu.options.len(),
+            max_label_cols,
         );
 
         let panel = tab_bar.profile_menu.layout.panel_rect;
@@ -4239,7 +4250,7 @@ mod settings_overlay_tests {
             },
         ]);
         menu.hovered = Some(1);
-        menu.layout = ProfileMenuLayout::compute(300.0, 32.0, 900.0, 600.0, 1.0, 2);
+        menu.layout = ProfileMenuLayout::compute(300.0, 32.0, 900.0, 600.0, 1.0, 8.0, 16.0, 2, 16);
 
         let preset = &THEME_PRESETS[0];
         let colors =

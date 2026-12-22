@@ -24,7 +24,7 @@ BEGIN
             VALUE "FileDescription", "FerrumTerm Terminal Emulator"
             VALUE "FileVersion", "1.2.0.0"
             VALUE "InternalName", "ferrumterm"
-            VALUE "LegalCopyright", "FerrumTerm & Alacritty Contributors (Apache-2.0)"
+            VALUE "LegalCopyright", "FerrumTerm Contributors (Apache-2.0)"
             VALUE "OriginalFilename", "ferrumterm.exe"
             VALUE "ProductName", "FerrumTerm"
             VALUE "ProductVersion", "1.2.0.0"

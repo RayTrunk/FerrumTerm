@@ -504,15 +504,20 @@ pub struct ProfileMenuLayout {
 }
 
 impl ProfileMenuLayout {
-    /// Compute popup menu geometry anchored at `anchor_x` directly below `top_inset`, clamped
-    /// horizontally and vertically within the window bounds.
+    /// Compute popup menu geometry anchored at `anchor_x` directly below `top_inset`, sized to fit
+    /// `max_label_cols` at `cell_width` without truncating labels, and clamped horizontally and
+    /// vertically within the window bounds.
+    #[allow(clippy::too_many_arguments)]
     pub fn compute(
         anchor_x: f32,
         top_inset: f32,
         window_width: f32,
         window_height: f32,
         scale_factor: f32,
+        cell_width: f32,
+        cell_height: f32,
         item_count: usize,
+        max_label_cols: usize,
     ) -> Self {
         if item_count == 0 || window_width <= 0.0 || window_height <= 0.0 {
             return Self::default();
@@ -521,8 +526,23 @@ impl ProfileMenuLayout {
         let margin = (6.0 * scale_factor).round();
         let pad_x = (4.0 * scale_factor).round();
         let pad_y = (4.0 * scale_factor).round();
-        let row_height = (28.0 * scale_factor).round();
-        let desired_width = (240.0 * scale_factor).round();
+        let icon_size = (14.0 * scale_factor).round();
+        let icon_inset_x = (10.0 * scale_factor).round();
+        let text_gap = (8.0 * scale_factor).round();
+        let extra_right_pad = (6.0 * scale_factor).round();
+        let row_height = (28.0 * scale_factor)
+            .round()
+            .max(if cell_height > 0.0 { (cell_height + 8.0 * scale_factor).ceil() } else { 0.0 });
+        let min_width = (240.0 * scale_factor).round();
+        let needed_text_width =
+            if cell_width > 0.0 { (max_label_cols as f32 * cell_width).ceil() } else { 0.0 };
+        let content_width = pad_x * 2.0
+            + icon_inset_x
+            + icon_size
+            + text_gap * 2.0
+            + needed_text_width
+            + extra_right_pad;
+        let desired_width = content_width.max(min_width);
 
         let panel_width = if window_width > margin * 2.0 {
             desired_width.min(window_width - margin * 2.0)
@@ -544,8 +564,6 @@ impl ProfileMenuLayout {
         let panel_height = desired_height.min(max_height);
 
         let panel_rect = TabBarRect::new(panel_x, panel_y, panel_width, panel_height);
-        let icon_size = (14.0 * scale_factor).round();
-        let icon_inset_x = (10.0 * scale_factor).round();
         let item_width = (panel_width - pad_x * 2.0).max(0.0);
 
         let mut items = Vec::with_capacity(item_count);
@@ -947,17 +965,24 @@ mod tests {
 
     #[test]
     fn profile_menu_layout_clamps_to_window_bounds_and_hit_tests_items() {
-        // Anchored near the right edge of an 800x600 window -> clamped inside window width.
-        let menu = ProfileMenuLayout::compute(760.0, 32.0, 800.0, 600.0, 1.0, 4);
+        // Anchored near the right edge of an 800x600 window -> expands for 29-col label and clamps.
+        let menu = ProfileMenuLayout::compute(760.0, 32.0, 800.0, 600.0, 1.0, 9.0, 18.0, 4, 29);
         assert_eq!(menu.items.len(), 4);
         assert_eq!(menu.item_icon_rects.len(), 4);
         assert!(menu.panel_rect.x >= 0.0);
         assert!(menu.panel_rect.x + menu.panel_rect.width <= 800.0);
+        assert!(menu.panel_rect.width >= 300.0, "wide enough for full PowerShell label");
         assert_eq!(menu.panel_rect.y, 32.0);
 
         // Anchored negatively -> clamped inside left edge.
-        let left_clamped = ProfileMenuLayout::compute(-50.0, 32.0, 800.0, 600.0, 1.0, 3);
+        let left_clamped =
+            ProfileMenuLayout::compute(-50.0, 32.0, 800.0, 600.0, 1.0, 8.0, 16.0, 3, 14);
         assert!(left_clamped.panel_rect.x >= 0.0);
+
+        // Very narrow window still clamps panel width within window bounds.
+        let narrow = ProfileMenuLayout::compute(100.0, 32.0, 260.0, 600.0, 1.0, 10.0, 18.0, 3, 40);
+        assert!(narrow.panel_rect.x >= 0.0);
+        assert!(narrow.panel_rect.x + narrow.panel_rect.width <= 260.0);
 
         // Hit-testing each item returns its exact index; outside returns None.
         for (idx, item) in menu.items.iter().enumerate() {
@@ -970,7 +995,7 @@ mod tests {
         assert_eq!(menu.hit_test(10.0, 10.0), None);
 
         // Empty menu produces non-interactive default layout.
-        let empty = ProfileMenuLayout::compute(100.0, 32.0, 800.0, 600.0, 1.0, 0);
+        let empty = ProfileMenuLayout::compute(100.0, 32.0, 800.0, 600.0, 1.0, 8.0, 16.0, 0, 0);
         assert!(!empty.contains(100.0, 40.0));
         assert_eq!(empty.hit_test(100.0, 40.0), None);
     }
