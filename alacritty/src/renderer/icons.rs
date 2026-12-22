@@ -67,6 +67,8 @@ impl IconId {
         Self::Keyboard,
     ];
 
+    const COUNT: usize = Self::ALL.len();
+
     #[inline]
     fn index(self) -> usize {
         self as usize
@@ -133,7 +135,7 @@ pub struct IconRenderer {
     u_color: GLint,
     vao: GLuint,
     vbo: GLuint,
-    textures: [GLuint; 12],
+    textures: [GLuint; IconId::COUNT],
     rasterized_size_px: u32,
     is_glsl3: bool,
     dual_source_blending: bool,
@@ -157,7 +159,7 @@ impl IconRenderer {
 
         let mut vao: GLuint = 0;
         let mut vbo: GLuint = 0;
-        let mut textures: [GLuint; 12] = [0; 12];
+        let mut textures: [GLuint; IconId::COUNT] = [0; IconId::COUNT];
 
         unsafe {
             gl::GenVertexArrays(1, &mut vao);
@@ -361,8 +363,11 @@ mod tests {
     #[test]
     fn bundled_iconify_svgs_rasterize_at_1x_and_2x_dpi() {
         assert_eq!(IconId::ALL.len(), 13);
+        assert_eq!(IconId::COUNT, IconId::ALL.len());
+        let textures_slot_check = [0 as GLuint; IconId::COUNT];
         for (expected_index, icon) in IconId::ALL.into_iter().enumerate() {
             assert_eq!(icon.index(), expected_index);
+            assert!(icon.index() < textures_slot_check.len());
             for size_px in [16_u32, 32_u32] {
                 let pixels = rasterize_svg(icon.svg(), size_px).expect("SVG should rasterize");
                 assert_eq!(pixels.len(), (size_px * size_px * 4) as usize);
