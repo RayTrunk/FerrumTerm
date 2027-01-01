@@ -152,9 +152,15 @@ where
 
             // Parse the incoming bytes.
             state.parser.advance(&mut **terminal, &buf[..unprocessed]);
-            state.osc_notifications.scan(&buf[..unprocessed], |title, body| {
-                self.event_proxy.send_event(Event::Notification { title, body });
-            });
+            state.osc_notifications.scan(
+                &buf[..unprocessed],
+                |title, body| {
+                    self.event_proxy.send_event(Event::Notification { title, body });
+                },
+                |cwd| {
+                    self.event_proxy.send_event(Event::WorkingDirectory(cwd));
+                },
+            );
 
             processed += unprocessed;
             unprocessed = 0;
@@ -427,7 +433,12 @@ struct OscNotificationScanner {
 }
 
 impl OscNotificationScanner {
-    fn scan(&mut self, bytes: &[u8], mut on_notify: impl FnMut(String, String)) {
+    fn scan(
+        &mut self,
+        bytes: &[u8],
+        mut on_notify: impl FnMut(String, String),
+        mut on_cwd: impl FnMut(std::path::PathBuf),
+    ) {
         for &b in bytes {
             match self.phase {
                 OscScanPhase::Ground => {
@@ -445,7 +456,7 @@ impl OscNotificationScanner {
                 },
                 OscScanPhase::InOsc => {
                     if b == 0x07 {
-                        self.finish(&mut on_notify);
+                        self.finish(&mut on_notify, &mut on_cwd);
                         self.phase = OscScanPhase::Ground;
                     } else if b == 0x1b {
                         self.phase = OscScanPhase::InOscSawEsc;
@@ -458,7 +469,7 @@ impl OscNotificationScanner {
                 },
                 OscScanPhase::InOscSawEsc => {
                     if b == b'\\' {
-                        self.finish(&mut on_notify);
+                        self.finish(&mut on_notify, &mut on_cwd);
                         self.phase = OscScanPhase::Ground;
                     } else if b == b']' {
                         self.buf.clear();
@@ -472,14 +483,73 @@ impl OscNotificationScanner {
         }
     }
 
-    fn finish(&mut self, on_notify: &mut impl FnMut(String, String)) {
+    fn finish(
+        &mut self,
+        on_notify: &mut impl FnMut(String, String),
+        on_cwd: &mut impl FnMut(std::path::PathBuf),
+    ) {
         if let Ok(payload) = std::str::from_utf8(&self.buf) {
-            if let Some((title, body)) = parse_osc_notification_payload(payload) {
+            if let Some(cwd) = parse_osc_cwd_payload(payload) {
+                on_cwd(cwd);
+            } else if let Some((title, body)) = parse_osc_notification_payload(payload) {
                 on_notify(title, body);
             }
         }
         self.buf.clear();
     }
+}
+
+/// Parse OSC 9;9;<path> (Windows Terminal / PowerShell) or OSC 7;file://<host>/<path>.
+fn parse_osc_cwd_payload(payload: &str) -> Option<std::path::PathBuf> {
+    if let Some(rest) = payload.strip_prefix("9;9;") {
+        let trimmed = rest.trim().trim_matches('"');
+        if trimmed.is_empty() {
+            return None;
+        }
+        return Some(std::path::PathBuf::from(trimmed));
+    }
+
+    if let Some(rest) = payload.strip_prefix("7;file://") {
+        let slash = rest.find('/')?;
+        let raw_path = &rest[slash..];
+        let decoded = percent_decode_utf8(raw_path);
+        // Strip leading slash before Windows drive letters like `/C:/Users/...`.
+        let normalized = if decoded.len() >= 3
+            && decoded.starts_with('/')
+            && decoded.as_bytes()[1].is_ascii_alphabetic()
+            && decoded.as_bytes()[2] == b':'
+        {
+            &decoded[1..]
+        } else {
+            &decoded
+        };
+        if normalized.is_empty() {
+            return None;
+        }
+        return Some(std::path::PathBuf::from(normalized));
+    }
+
+    None
+}
+
+fn percent_decode_utf8(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Parse an OSC payload (without leading `ESC ]` or terminator) into `(title, body)`.
@@ -605,18 +675,33 @@ mod tests {
         let mut events = Vec::new();
 
         // OSC 9 with BEL terminator.
-        scanner.scan(b"hello \x1b]9;Build finished\x07 world", |t, b| events.push((t, b)));
+        scanner.scan(b"hello \x1b]9;Build finished\x07 world", |t, b| events.push((t, b)), |_| {});
         assert_eq!(events, vec![("FerrumTerm".into(), "Build finished".into())]);
 
         // ConEmu progress sequence (9;4;...) must be ignored.
         events.clear();
-        scanner.scan(b"\x1b]9;4;1;50\x07", |t, b| events.push((t, b)));
+        scanner.scan(b"\x1b]9;4;1;50\x07", |t, b| events.push((t, b)), |_| {});
         assert!(events.is_empty());
 
         // OSC 777 split across two chunks with ST terminator.
-        scanner.scan(b"\x1b]777;notify;Deploy;", |t, b| events.push((t, b)));
+        scanner.scan(b"\x1b]777;notify;Deploy;", |t, b| events.push((t, b)), |_| {});
         assert!(events.is_empty());
-        scanner.scan(b"Server ready\x1b\\", |t, b| events.push((t, b)));
+        scanner.scan(b"Server ready\x1b\\", |t, b| events.push((t, b)), |_| {});
         assert_eq!(events, vec![("Deploy".into(), "Server ready".into())]);
+
+        // OSC 9;9 and OSC 7 working directory updates.
+        let mut cwds = Vec::new();
+        scanner.scan(
+            b"\x1b]9;9;C:\\Users\\Dev\\Proj\x07\x1b]7;file://host/C:/Program%20Files/App\x1b\\",
+            |_, _| {},
+            |cwd| cwds.push(cwd),
+        );
+        assert_eq!(
+            cwds,
+            vec![
+                std::path::PathBuf::from(r"C:\Users\Dev\Proj"),
+                std::path::PathBuf::from("C:/Program Files/App"),
+            ]
+        );
     }
 }

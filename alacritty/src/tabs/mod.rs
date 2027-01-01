@@ -33,6 +33,7 @@ pub struct Tab {
     pub inline_search_state: InlineSearchState,
     pub cursor_blink_timed_out: bool,
     pub ssh_state: crate::ssh::SshTabState,
+    pub working_directory: Option<std::path::PathBuf>,
     pub split: Option<crate::panes::TabSplit>,
     #[cfg(windows)]
     pub shell_pid: Option<u32>,

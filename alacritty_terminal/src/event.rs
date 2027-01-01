@@ -54,6 +54,9 @@ pub enum Event {
     /// Desktop notification emitted via OSC 9 or OSC 777.
     Notification { title: String, body: String },
 
+    /// Current working directory reported via OSC 7 or OSC 9;9.
+    WorkingDirectory(std::path::PathBuf),
+
     /// Shutdown request.
     Exit,
 
@@ -78,6 +81,7 @@ impl Debug for Event {
             Event::Notification { title, body } => {
                 write!(f, "Notification(title={title}, body={body})")
             },
+            Event::WorkingDirectory(path) => write!(f, "WorkingDirectory({})", path.display()),
             Event::Exit => write!(f, "Exit"),
             Event::ChildExit(status) => write!(f, "ChildExit({status:?})"),
         }

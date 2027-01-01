@@ -325,6 +325,7 @@ impl WindowContext {
             inline_search_state: Default::default(),
             cursor_blink_timed_out: Default::default(),
             ssh_state: Default::default(),
+            working_directory: pty_config.working_directory.clone(),
             split: None,
             #[cfg(windows)]
             shell_pid,
@@ -845,9 +846,13 @@ impl WindowContext {
         }
 
         let pane_id = self.tabs.next_id();
+        let inherited_cwd = self.tabs.active().working_directory.clone();
         let pty_config = {
             let mut cfg = self.config.pty_config();
             self.window_options.terminal_options.override_pty_config(&mut cfg);
+            if let Some(dir) = inherited_cwd.filter(|d| d.is_dir()) {
+                cfg.working_directory = Some(dir);
+            }
             cfg
         };
         let proxy = EventProxy::new(event_proxy.clone(), self.id(), pane_id);
@@ -1042,6 +1047,9 @@ impl WindowContext {
                 self.display.pending_update.dirty = true;
                 self.dirty = true;
             },
+            TerminalEvent::WorkingDirectory(dir) => {
+                tab.working_directory = Some(dir);
+            },
             TerminalEvent::Wakeup
             | TerminalEvent::Bell
             | TerminalEvent::CursorBlinkingChange
@@ -1221,13 +1229,14 @@ impl WindowContext {
         self.commit_tab_rename();
         self.close_profile_menu();
         let id = self.tabs.next_id();
+        let inherited_cwd = self.tabs.active().working_directory.clone();
         match Self::spawn_tab(
             id,
             &self.display,
             &self.config,
             &self.window_options,
             shell_override.map(Program::Just),
-            None,
+            inherited_cwd,
             event_proxy.clone(),
             self.window_focused,
         ) {
@@ -1962,6 +1971,7 @@ impl WindowContext {
             window_focused: &mut self.window_focused,
             tab_commands: &mut self.tab_commands,
             active_tab_title: &mut active_tab.title,
+            active_tab_cwd: &mut active_tab.working_directory,
             terminal: &mut terminal,
             #[cfg(not(windows))]
             master_fd: active_tab.master_fd,

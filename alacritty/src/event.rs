@@ -744,6 +744,7 @@ pub struct ActionContext<'a, N, T> {
     pub window_focused: &'a mut bool,
     pub tab_commands: &'a mut Vec<TabCommand>,
     pub active_tab_title: &'a mut String,
+    pub active_tab_cwd: &'a mut Option<std::path::PathBuf>,
     #[allow(dead_code)]
     pub preserve_title: bool,
     #[cfg(not(windows))]
@@ -2015,6 +2016,9 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         self.ctx.message_buffer.push(msg);
                         self.ctx.display.pending_update.dirty = true;
                         *self.ctx.dirty = true;
+                    },
+                    TerminalEvent::WorkingDirectory(dir) => {
+                        *self.ctx.active_tab_cwd = Some(dir);
                     },
                     TerminalEvent::MouseCursorDirty => self.reset_mouse_cursor(),
                     TerminalEvent::CursorBlinkingChange => self.ctx.update_cursor_blinking(),
