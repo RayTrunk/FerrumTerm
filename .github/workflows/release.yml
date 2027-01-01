@@ -56,11 +56,22 @@ jobs:
       - name: Build release binary
         run: cargo build --release --bin ferrumterm
 
-      - name: Prepare portable executable
+      - name: Decode code-signing certificate (if configured)
+        id: sign
         shell: pwsh
+        env:
+          SIGN_CERT_BASE64: ${{ secrets.SIGN_CERT_BASE64 }}
         run: |
-          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
-          Copy-Item "target\release\ferrumterm.exe" "dist\FerrumTerm-${{ steps.meta.outputs.version }}-x64-portable.exe" -Force
+          if (-not [string]::IsNullOrWhiteSpace($env:SIGN_CERT_BASE64)) {
+            $pfx = Join-Path $env:RUNNER_TEMP "ferrumterm-sign.pfx"
+            [System.IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_CERT_BASE64.Trim()))
+            "enabled=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "pfx=$pfx" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "Code signing enabled via SIGN_CERT_BASE64."
+          } else {
+            "enabled=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            Write-Host "No SIGN_CERT_BASE64 secret configured; building unsigned artifacts."
+          }
 
       - name: Ensure Inno Setup 6 is installed
         shell: pwsh
@@ -72,13 +83,38 @@ jobs:
 
       - name: Build Inno Setup installer
         shell: pwsh
+        env:
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
-          powershell -ExecutionPolicy Bypass -File packaging\inno\build-inno.ps1 -SkipCargoBuild -OutputDir dist
+          if ("${{ steps.sign.outputs.enabled }}" -eq "true") {
+            powershell -ExecutionPolicy Bypass -File packaging\inno\build-inno.ps1 -SkipCargoBuild -OutputDir dist -CertPath "${{ steps.sign.outputs.pfx }}" -CertPassword "$env:SIGN_CERT_PASSWORD"
+          } else {
+            powershell -ExecutionPolicy Bypass -File packaging\inno\build-inno.ps1 -SkipCargoBuild -OutputDir dist
+          }
 
-      - name: Build MSIX package (unsigned)
+      - name: Prepare portable executable
         shell: pwsh
         run: |
-          powershell -ExecutionPolicy Bypass -File packaging\msix\build-msix.ps1 -SkipCargoBuild -NoSign -OutputDir dist
+          New-Item -ItemType Directory -Path "dist" -Force | Out-Null
+          Copy-Item "target\release\ferrumterm.exe" "dist\FerrumTerm-${{ steps.meta.outputs.version }}-x64-portable.exe" -Force
+
+      - name: Build MSIX package
+        shell: pwsh
+        env:
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
+        run: |
+          if ("${{ steps.sign.outputs.enabled }}" -eq "true") {
+            powershell -ExecutionPolicy Bypass -File packaging\msix\build-msix.ps1 -SkipCargoBuild -OutputDir dist -CertPath "${{ steps.sign.outputs.pfx }}" -CertPassword "$env:SIGN_CERT_PASSWORD"
+          } else {
+            powershell -ExecutionPolicy Bypass -File packaging\msix\build-msix.ps1 -SkipCargoBuild -NoSign -OutputDir dist
+          }
+
+      - name: Remove temporary signing certificate
+        if: always()
+        shell: pwsh
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "ferrumterm-sign.pfx"
+          if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx -Force }
 
       - name: Generate SHA256SUMS.txt
         shell: pwsh

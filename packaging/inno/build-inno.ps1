@@ -213,6 +213,26 @@ foreach ($assetName in $RequiredAssets) {
     }
 }
 
+if (-not [string]::IsNullOrWhiteSpace($CertPath)) {
+    if (-not (Test-Path -LiteralPath $CertPath)) {
+        throw "Certificate file not found at '$CertPath'."
+    }
+    $resolvedCertPath = (Resolve-Path -LiteralPath $CertPath).Path
+    $signTool = Find-SignToolExe
+
+    Write-Host "Signing ferrumterm.exe before packaging with certificate: $resolvedCertPath"
+    $exeSignArgs = @('sign', '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/f', $resolvedCertPath)
+    if (-not [string]::IsNullOrWhiteSpace($CertPassword)) {
+        $exeSignArgs += @('/p', $CertPassword)
+    }
+    $exeSignArgs += $ExePath
+
+    & $signTool @exeSignArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "signtool.exe failed signing ferrumterm.exe with exit code $LASTEXITCODE."
+    }
+}
+
 Write-Host "Compiling Inno Setup installer into: $OutputDir"
 & $Iscc "/DMyAppVersion=$CargoVersion" "/DMyExePath=$ExePath" "/O$OutputDir" $IssPath
 if ($LASTEXITCODE -ne 0) {
@@ -228,14 +248,11 @@ $SignatureStatus = 'Unsigned (no -CertPath provided)'
 $SignedThumbprint = ''
 
 if (-not [string]::IsNullOrWhiteSpace($CertPath)) {
-    if (-not (Test-Path -LiteralPath $CertPath)) {
-        throw "Certificate file not found at '$CertPath'."
-    }
     $resolvedCertPath = (Resolve-Path -LiteralPath $CertPath).Path
     $signTool = Find-SignToolExe
 
     Write-Host "Signing setup executable with certificate: $resolvedCertPath"
-    $signArgs = @('sign', '/fd', 'SHA256', '/f', $resolvedCertPath)
+    $signArgs = @('sign', '/fd', 'SHA256', '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/f', $resolvedCertPath)
     if (-not [string]::IsNullOrWhiteSpace($CertPassword)) {
         $signArgs += @('/p', $CertPassword)
     }
@@ -246,7 +263,7 @@ if (-not [string]::IsNullOrWhiteSpace($CertPath)) {
         throw "signtool.exe failed with exit code $LASTEXITCODE."
     }
 
-    $SignatureStatus = 'Signed'
+    $SignatureStatus = 'Signed (EXE + Setup + RFC-3161 Timestamp)'
     $sig = Get-AuthenticodeSignature -FilePath $SetupExePath
     if ($null -ne $sig.SignerCertificate) {
         $SignedThumbprint = $sig.SignerCertificate.Thumbprint
