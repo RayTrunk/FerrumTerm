@@ -35,6 +35,95 @@ pub struct SshSessionClosed {
     pub reason: SshCloseReason,
 }
 
+/// Entry parsed from `~/.ssh/config` for quick-connect pickers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SshHostEntry {
+    pub alias: String,
+    pub hostname: Option<String>,
+    pub user: Option<String>,
+}
+
+impl SshHostEntry {
+    /// Human-readable display label (e.g. `prod (root@10.0.0.5)` or `prod`).
+    pub fn display_label(&self) -> String {
+        match (&self.user, &self.hostname) {
+            (Some(u), Some(h)) => format!("{} ({u}@{h})", self.alias),
+            (None, Some(h)) if h != &self.alias => format!("{} ({h})", self.alias),
+            _ => self.alias.clone(),
+        }
+    }
+}
+
+/// Parse concrete `Host` entries from an OpenSSH config file, skipping wildcard patterns.
+pub fn parse_ssh_config_hosts(contents: &str) -> Vec<SshHostEntry> {
+    let mut entries: Vec<SshHostEntry> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut current_indices: Vec<usize> = Vec::new();
+
+    for raw_line in contents.lines() {
+        let line = raw_line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+
+        let mut parts = line.split_whitespace();
+        let Some(keyword) = parts.next() else {
+            continue;
+        };
+
+        if keyword.eq_ignore_ascii_case("host") {
+            current_indices.clear();
+            for token in parts {
+                if token.contains('*') || token.contains('?') || token.starts_with('!') {
+                    continue;
+                }
+                if seen.insert(token.to_lowercase()) {
+                    let idx = entries.len();
+                    entries.push(SshHostEntry {
+                        alias: token.to_owned(),
+                        hostname: None,
+                        user: None,
+                    });
+                    current_indices.push(idx);
+                }
+            }
+        } else if keyword.eq_ignore_ascii_case("hostname") {
+            if let Some(val) = parts.next() {
+                for &idx in &current_indices {
+                    if entries[idx].hostname.is_none() {
+                        entries[idx].hostname = Some(val.to_owned());
+                    }
+                }
+            }
+        } else if keyword.eq_ignore_ascii_case("user") {
+            if let Some(val) = parts.next() {
+                for &idx in &current_indices {
+                    if entries[idx].user.is_none() {
+                        entries[idx].user = Some(val.to_owned());
+                    }
+                }
+            }
+        }
+    }
+
+    entries
+}
+
+/// Load concrete `Host` entries from the user's `~/.ssh/config` if readable.
+pub fn load_ssh_config_hosts() -> Vec<SshHostEntry> {
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from);
+    let Some(home) = home else {
+        return Vec::new();
+    };
+    let path = home.join(".ssh").join("config");
+    match std::fs::read_to_string(path) {
+        Ok(contents) => parse_ssh_config_hosts(&contents),
+        Err(_) => Vec::new(),
+    }
+}
+
 /// Minimal process entry from a system process snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcessEntry {
@@ -637,5 +726,27 @@ mod tests {
                 MessageType::Warning,
             )
         );
+    }
+
+    #[test]
+    fn parse_ssh_config_hosts_extracts_concrete_aliases_and_skips_wildcards() {
+        let cfg = r#"
+            # Global defaults
+            Host *
+                ServerAliveInterval 60
+
+            Host prod-web
+                HostName 10.0.0.10
+                User deploy
+
+            Host bastion *.internal !blocked
+                HostName bastion.example.com
+        "#;
+        let hosts = parse_ssh_config_hosts(cfg);
+        assert_eq!(hosts.len(), 2);
+        assert_eq!(hosts[0].alias, "prod-web");
+        assert_eq!(hosts[0].display_label(), "prod-web (deploy@10.0.0.10)");
+        assert_eq!(hosts[1].alias, "bastion");
+        assert_eq!(hosts[1].display_label(), "bastion (bastion.example.com)");
     }
 }

@@ -2102,8 +2102,13 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         *self.ctx.occluded = occluded;
                     },
                     WindowEvent::DroppedFile(path) => {
-                        let path: String = path.to_string_lossy().into();
-                        self.ctx.paste(&(path + " "), true);
+                        let raw: String = path.to_string_lossy().into();
+                        let formatted = if raw.contains(char::is_whitespace) {
+                            format!("\"{}\" ", raw.replace('"', "\\\""))
+                        } else {
+                            format!("{raw} ")
+                        };
+                        self.ctx.paste(&formatted, true);
                     },
                     WindowEvent::CursorLeft { .. } => {
                         self.ctx.mouse.inside_text_area = false;

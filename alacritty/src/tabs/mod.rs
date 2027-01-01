@@ -123,6 +123,7 @@ impl CloseConfirmGuard {
 pub enum TabCommand {
     CreateNewTab,
     CreateTabWithShell(Option<String>),
+    CreateTabWithCommand(String, Vec<String>),
     CloseActiveTab,
     CloseTab(usize),
     SelectTab(usize),

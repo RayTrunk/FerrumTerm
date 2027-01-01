@@ -21,6 +21,7 @@ pub enum PaletteAction {
     ApplyTheme(usize),
     ApplyFont(&'static str),
     NewTabWithShell(Option<String>),
+    ConnectSshHost(String),
     SplitPaneVertical,
     SplitPaneHorizontal,
     ClosePane,
@@ -182,6 +183,7 @@ impl CommandPaletteState {
 pub fn build_palette_items(
     tab_titles: &[String],
     shells: &[ShellOption],
+    ssh_hosts: &[crate::ssh::SshHostEntry],
 ) -> Vec<PaletteItem> {
     let mut items = vec![
         PaletteItem {
@@ -246,6 +248,15 @@ pub fn build_palette_items(
         });
     }
 
+    for host in ssh_hosts {
+        items.push(PaletteItem {
+            label: format!("SSH: {}", host.display_label()),
+            category: "SSH",
+            shortcut: None,
+            action: PaletteAction::ConnectSshHost(host.alias.clone()),
+        });
+    }
+
     for (idx, preset) in THEME_PRESETS.iter().enumerate() {
         items.push(PaletteItem {
             label: format!("Theme: {}", preset.name),
@@ -273,7 +284,7 @@ mod tests {
 
     #[test]
     fn palette_filters_ranks_and_navigates_actions() {
-        let items = build_palette_items(&["PowerShell".into(), "SSH Prod".into()], &[]);
+        let items = build_palette_items(&["PowerShell".into(), "SSH Prod".into()], &[], &[]);
         let mut palette = CommandPaletteState::default();
         palette.open_with(items);
         assert!(palette.open);
@@ -290,7 +301,7 @@ mod tests {
 
     #[test]
     fn palette_handles_font_search_and_selection_wrap() {
-        let items = build_palette_items(&["Tab 1".into()], &[]);
+        let items = build_palette_items(&["Tab 1".into()], &[], &[]);
         let mut palette = CommandPaletteState::default();
         palette.open_with(items);
 

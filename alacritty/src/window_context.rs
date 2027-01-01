@@ -190,8 +190,16 @@ impl WindowContext {
     ) -> Result<Self, Box<dyn Error>> {
         let preserve_title = options.window_identity.title.is_some();
         let window_focused = true;
-        let initial_tab =
-            Self::spawn_tab(TabId(0), &display, &config, &options, None, proxy, window_focused)?;
+        let initial_tab = Self::spawn_tab(
+            TabId(0),
+            &display,
+            &config,
+            &options,
+            None,
+            None,
+            proxy,
+            window_focused,
+        )?;
 
         // Create context for the Alacritty window.
         Ok(WindowContext {
@@ -228,14 +236,21 @@ impl WindowContext {
         display: &Display,
         config: &UiConfig,
         options: &WindowOptions,
-        shell_override: Option<&str>,
+        shell_override: Option<Program>,
+        working_dir_override: Option<std::path::PathBuf>,
         proxy: EventLoopProxy<Event>,
         is_focused: bool,
     ) -> Result<Tab, Box<dyn Error>> {
         let mut pty_config = config.pty_config();
         options.terminal_options.override_pty_config(&mut pty_config);
+        let override_label = shell_override.as_ref().map(|prog| prog.program().to_string());
         if let Some(program) = shell_override {
-            pty_config.shell = Some(Program::Just(program.to_string()).into());
+            pty_config.shell = Some(program.into());
+        }
+        if let Some(dir) = working_dir_override {
+            if dir.is_dir() {
+                pty_config.working_directory = Some(dir);
+            }
         }
 
         info!(
@@ -295,7 +310,8 @@ impl WindowContext {
             event_proxy.send_event(EventType::Terminal(id, TerminalEvent::CursorBlinkingChange));
         }
 
-        let title = shell_override
+        let title = override_label
+            .as_deref()
             .map(format_tab_title)
             .unwrap_or_else(|| format_tab_title(&config.window.identity.title));
 
@@ -678,7 +694,8 @@ impl WindowContext {
 
         let tab_titles: Vec<String> = self.tabs.tabs_mut().iter().map(Tab::display_title).collect();
         let shells = settings::shells::detect_available_shells();
-        let items = crate::palette::build_palette_items(&tab_titles, &shells);
+        let ssh_hosts = crate::ssh::load_ssh_config_hosts();
+        let items = crate::palette::build_palette_items(&tab_titles, &shells, &ssh_hosts);
         self.command_palette.open_with(items);
         self.display.window.set_mouse_visible(true);
         self.dirty = true;
@@ -769,6 +786,13 @@ impl WindowContext {
             },
             PaletteAction::NewTabWithShell(shell) => {
                 self.tab_commands.push(TabCommand::CreateTabWithShell(shell));
+                self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
+            },
+            PaletteAction::ConnectSshHost(alias) => {
+                self.tab_commands.push(TabCommand::CreateTabWithCommand(
+                    "ssh".to_string(),
+                    vec![alias],
+                ));
                 self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
             },
             PaletteAction::ApplyTheme(preset_idx) => {
@@ -1202,7 +1226,8 @@ impl WindowContext {
             &self.display,
             &self.config,
             &self.window_options,
-            shell_override.as_deref(),
+            shell_override.map(Program::Just),
+            None,
             event_proxy.clone(),
             self.window_focused,
         ) {
@@ -1213,6 +1238,44 @@ impl WindowContext {
             },
             Err(err) => {
                 error!("Failed to create new tab: {err}");
+            },
+        }
+    }
+
+    /// Create and activate a new tab running a specific command and argument list (e.g. `ssh host`).
+    fn create_new_tab_with_command(
+        &mut self,
+        program: String,
+        args: Vec<String>,
+        event_proxy: &EventLoopProxy<Event>,
+    ) {
+        self.commit_tab_rename();
+        self.close_profile_menu();
+        let id = self.tabs.next_id();
+        let label = if program.eq_ignore_ascii_case("ssh") && !args.is_empty() {
+            format!("ssh {}", args.join(" "))
+        } else {
+            program.clone()
+        };
+        let command = Program::WithArgs { program, args };
+        match Self::spawn_tab(
+            id,
+            &self.display,
+            &self.config,
+            &self.window_options,
+            Some(command),
+            None,
+            event_proxy.clone(),
+            self.window_focused,
+        ) {
+            Ok(mut tab) => {
+                tab.title = format_tab_title(&label);
+                let old_active_id = self.tabs.active().id;
+                self.tabs.push_and_activate(tab);
+                self.sync_active_tab_state(Some(old_active_id));
+            },
+            Err(err) => {
+                error!("Failed to create command tab: {err}");
             },
         }
     }
@@ -2001,6 +2064,9 @@ impl WindowContext {
                 },
                 TabCommand::CreateTabWithShell(shell_override) => {
                     self.create_new_tab_with_shell(shell_override, event_proxy);
+                },
+                TabCommand::CreateTabWithCommand(program, args) => {
+                    self.create_new_tab_with_command(program, args, event_proxy);
                 },
                 TabCommand::CloseActiveTab | TabCommand::CloseTab(_) => {
                     if matches!(command, TabCommand::CloseActiveTab)
