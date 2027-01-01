@@ -490,6 +490,7 @@ impl<T: EventListener> Execute<T> for Action {
             Action::SplitPaneVertical => ctx.tab_command(TabCommand::SplitPaneVertical),
             Action::SplitPaneHorizontal => ctx.tab_command(TabCommand::SplitPaneHorizontal),
             Action::FocusNextPane => ctx.tab_command(TabCommand::FocusNextPane),
+            Action::TogglePaneZoom => ctx.tab_command(TabCommand::TogglePaneZoom),
             Action::ClosePane => ctx.tab_command(TabCommand::ClosePane),
             Action::ClearTerminal => ctx.tab_command(TabCommand::ClearTerminal),
             _ => (),

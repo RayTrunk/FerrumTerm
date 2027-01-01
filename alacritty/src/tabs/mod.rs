@@ -136,6 +136,7 @@ pub enum TabCommand {
     SplitPaneVertical,
     SplitPaneHorizontal,
     FocusNextPane,
+    TogglePaneZoom,
     ClosePane,
     ClearTerminal,
     ToggleProfileMenu,

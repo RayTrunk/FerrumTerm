@@ -816,6 +816,10 @@ impl WindowContext {
                 self.tab_commands.push(TabCommand::SplitPaneHorizontal);
                 self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
             },
+            PaletteAction::TogglePaneZoom => {
+                self.tab_commands.push(TabCommand::TogglePaneZoom);
+                self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
+            },
             PaletteAction::ClosePane => {
                 self.tab_commands.push(TabCommand::ClosePane);
                 self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
@@ -898,6 +902,9 @@ impl WindowContext {
             direction,
             secondary,
             active_secondary: true,
+            ratio: 0.5,
+            zoomed: false,
+            dragging_divider: false,
         });
         self.dirty = true;
     }
@@ -936,6 +943,18 @@ impl WindowContext {
         self.dirty = true;
     }
 
+    /// Toggle zoom mode on the focused pane inside a split tab (`Ctrl+Shift+Z`).
+    fn toggle_pane_zoom(&mut self) {
+        let active_idx = self.tabs.active_index();
+        let Some(split) = self.tabs.active_mut().split.as_mut() else {
+            return;
+        };
+        split.zoomed = !split.zoomed;
+        split.dragging_divider = false;
+        self.sync_tab_split_sizes(active_idx);
+        self.dirty = true;
+    }
+
     /// Synchronize primary and secondary pane grid + PTY sizes for tab `idx` when split.
     fn sync_tab_split_sizes(&mut self, idx: usize) {
         let size_info = self.display.size_info;
@@ -945,7 +964,35 @@ impl WindowContext {
         let Some(split) = tab.split.as_mut() else {
             return;
         };
-        let Some(layout) = crate::panes::SplitLayout::compute(&size_info, split.direction) else {
+
+        if split.zoomed {
+            if split.active_secondary {
+                let mut secondary = split.secondary.terminal.lock();
+                if secondary.columns() != size_info.columns()
+                    || secondary.screen_lines() != size_info.screen_lines()
+                {
+                    secondary.resize(size_info);
+                    drop(secondary);
+                    split.secondary.notifier.on_resize(size_info.into());
+                }
+            } else {
+                let mut primary = tab.terminal.lock();
+                if primary.columns() != size_info.columns()
+                    || primary.screen_lines() != size_info.screen_lines()
+                {
+                    primary.resize(size_info);
+                    drop(primary);
+                    tab.notifier.on_resize(size_info.into());
+                }
+            }
+            return;
+        }
+
+        let Some(layout) = crate::panes::SplitLayout::compute_with_ratio(
+            &size_info,
+            split.direction,
+            split.ratio,
+        ) else {
             return;
         };
 
@@ -2124,7 +2171,12 @@ impl WindowContext {
                 TabCommand::SplitPaneHorizontal => {
                     self.split_active_tab(crate::panes::SplitDirection::Horizontal, event_proxy);
                 },
-                TabCommand::FocusNextPane => self.focus_next_pane(),
+                TabCommand::FocusNextPane => {
+                    self.focus_next_pane();
+                    let active_idx = self.tabs.active_index();
+                    self.sync_tab_split_sizes(active_idx);
+                },
+                TabCommand::TogglePaneZoom => self.toggle_pane_zoom(),
                 TabCommand::ClosePane => self.close_active_pane(),
                 TabCommand::ClearTerminal => {
                     use alacritty_terminal::vte::ansi::{ClearMode, Handler};
@@ -2339,7 +2391,15 @@ impl WindowContext {
                         .is_some_and(|s| s.secondary.ssh_state.active_ssh_pid.is_some())
             }))
             .collect();
-        let terminal = active_tab.terminal.lock();
+        let zoomed_secondary = active_tab
+            .split
+            .as_ref()
+            .is_some_and(|split| split.zoomed && split.active_secondary);
+        let terminal = if zoomed_secondary {
+            active_tab.split.as_ref().expect("checked above").secondary.terminal.lock()
+        } else {
+            active_tab.terminal.lock()
+        };
         self.display.draw(
             terminal,
             scheduler,
@@ -2474,6 +2534,25 @@ impl WindowContext {
                     let (x, y) = (position.x as f32, position.y as f32);
                     self.last_cursor_pos = (x, y);
                     self.cursor_inside_window = true;
+
+                    if let Some(split) = self.tabs.active_mut().split.as_mut()
+                        && split.dragging_divider
+                        && !split.zoomed
+                    {
+                        let next_ratio = crate::panes::SplitLayout::ratio_from_cursor(
+                            &self.display.size_info,
+                            split.direction,
+                            x,
+                            y,
+                        );
+                        if (next_ratio - split.ratio).abs() > 0.004 {
+                            split.ratio = next_ratio;
+                            let active_idx = self.tabs.active_index();
+                            self.sync_tab_split_sizes(active_idx);
+                            self.dirty = true;
+                        }
+                        continue;
+                    }
 
                     if let Some(mut drag) = self.tab_bar.drag {
                         let scale_factor = self.display.window.scale_factor as f32;
@@ -2755,15 +2834,30 @@ impl WindowContext {
                         {
                             // Consume the orphan release after an overlay/tab bar press.
                         } else {
+                            if state == ElementState::Released
+                                && button == MouseButton::Left
+                                && let Some(split) = self.tabs.active_mut().split.as_mut()
+                                && split.dragging_divider
+                            {
+                                split.dragging_divider = false;
+                                continue;
+                            }
                             if state == ElementState::Pressed {
                                 self.commit_tab_rename();
                                 if button == MouseButton::Left
                                     && let Some(split) = self.tabs.active_mut().split.as_mut()
-                                    && let Some(layout) = crate::panes::SplitLayout::compute(
-                                        &self.display.size_info,
-                                        split.direction,
-                                    )
+                                    && !split.zoomed
+                                    && let Some(layout) =
+                                        crate::panes::SplitLayout::compute_with_ratio(
+                                            &self.display.size_info,
+                                            split.direction,
+                                            split.ratio,
+                                        )
                                 {
+                                    if layout.hit_divider(x, y, 6.0) {
+                                        split.dragging_divider = true;
+                                        continue;
+                                    }
                                     let want_secondary = layout.hit_is_secondary(x, y);
                                     if split.active_secondary != want_secondary {
                                         split.active_secondary = want_secondary;
@@ -2819,7 +2913,37 @@ impl WindowContext {
                             }
                         }
                     } else {
-                        processor_batch.push(queued);
+                        let (x, y) = self.last_cursor_pos;
+                        let mut scrolled_secondary = false;
+                        if let Some(split) = self.tabs.active_mut().split.as_mut()
+                            && !split.zoomed
+                            && let Some(layout) = crate::panes::SplitLayout::compute_with_ratio(
+                                &self.display.size_info,
+                                split.direction,
+                                split.ratio,
+                            )
+                            && layout.hit_is_secondary(x, y)
+                        {
+                            let lines = match delta {
+                                MouseScrollDelta::LineDelta(_, y) => (y * 3.0).round() as i32,
+                                MouseScrollDelta::PixelDelta(pos) => {
+                                    (pos.y as f32 / self.display.size_info.cell_height().max(1.0))
+                                        .round() as i32
+                                },
+                            };
+                            if lines != 0 {
+                                split
+                                    .secondary
+                                    .terminal
+                                    .lock()
+                                    .scroll_display(alacritty_terminal::grid::Scroll::Delta(lines));
+                                self.dirty = true;
+                            }
+                            scrolled_secondary = true;
+                        }
+                        if !scrolled_secondary {
+                            processor_batch.push(queued);
+                        }
                     }
                 },
                 WinitEvent::WindowEvent { event: WindowEvent::Focused(false), .. } => {

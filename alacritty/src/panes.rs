@@ -70,12 +70,23 @@ pub struct SplitLayout {
 const DIVIDER_THICKNESS_PX: f32 = 2.0;
 const MIN_PANE_COLS: usize = 4;
 const MIN_PANE_LINES: usize = 2;
+pub const MIN_SPLIT_RATIO: f32 = 0.20;
+pub const MAX_SPLIT_RATIO: f32 = 0.80;
 
 impl SplitLayout {
-    /// Compute pixel rects and cell dimensions for splitting `size_info` along `direction`.
-    ///
-    /// Returns `None` if the viewport is too small to fit two usable panes.
+    /// Compute pixel rects and cell dimensions for splitting `size_info` 50/50 along `direction`.
+    #[allow(dead_code)]
     pub fn compute(size_info: &SizeInfo, direction: SplitDirection) -> Option<Self> {
+        Self::compute_with_ratio(size_info, direction, 0.5)
+    }
+
+    /// Compute pixel rects and cell dimensions using a custom `ratio` in `0.20..=0.80`.
+    pub fn compute_with_ratio(
+        size_info: &SizeInfo,
+        direction: SplitDirection,
+        ratio: f32,
+    ) -> Option<Self> {
+        let ratio = ratio.clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO);
         let cell_w = size_info.cell_width().max(1.0);
         let cell_h = size_info.cell_height().max(1.0);
         let total_cols = size_info.columns();
@@ -92,8 +103,10 @@ impl SplitLayout {
                 if total_cols < MIN_PANE_COLS * 2 + 1 || total_lines < MIN_PANE_LINES {
                     return None;
                 }
-                let primary_cols = (total_cols - 1) / 2;
-                let secondary_cols = total_cols - 1 - primary_cols;
+                let usable = total_cols - 1;
+                let primary_cols = ((usable as f32 * ratio).floor() as usize)
+                    .clamp(MIN_PANE_COLS, usable - MIN_PANE_COLS);
+                let secondary_cols = usable - primary_cols;
                 let primary_w = primary_cols as f32 * cell_w;
                 let gap_x = origin_x + primary_w;
                 let divider_x = gap_x + ((cell_w - DIVIDER_THICKNESS_PX) / 2.0).floor().max(0.0);
@@ -127,8 +140,10 @@ impl SplitLayout {
                 if total_lines < MIN_PANE_LINES * 2 + 1 || total_cols < MIN_PANE_COLS {
                     return None;
                 }
-                let primary_lines = (total_lines - 1) / 2;
-                let secondary_lines = total_lines - 1 - primary_lines;
+                let usable = total_lines - 1;
+                let primary_lines = ((usable as f32 * ratio).floor() as usize)
+                    .clamp(MIN_PANE_LINES, usable - MIN_PANE_LINES);
+                let secondary_lines = usable - primary_lines;
                 let primary_h = primary_lines as f32 * cell_h;
                 let gap_y = origin_y + primary_h;
                 let divider_y = gap_y + ((cell_h - DIVIDER_THICKNESS_PX) / 2.0).floor().max(0.0);
@@ -164,6 +179,34 @@ impl SplitLayout {
     /// Return `true` if pixel coordinate `(x, y)` lies inside the secondary pane region.
     pub fn hit_is_secondary(&self, x: f32, y: f32) -> bool {
         self.secondary_rect.contains(x, y)
+    }
+
+    /// Return `true` if `(x, y)` is within `margin_px` of the split divider bar.
+    pub fn hit_divider(&self, x: f32, y: f32, margin_px: f32) -> bool {
+        let d = self.divider_rect;
+        x >= d.x - margin_px
+            && x <= d.x + d.width + margin_px
+            && y >= d.y - margin_px
+            && y <= d.y + d.height + margin_px
+    }
+
+    /// Compute a clamped split ratio (`0.20..=0.80`) from a dragged cursor coordinate.
+    pub fn ratio_from_cursor(
+        size_info: &SizeInfo,
+        direction: SplitDirection,
+        x: f32,
+        y: f32,
+    ) -> f32 {
+        match direction {
+            SplitDirection::Vertical => {
+                let w = (size_info.columns() as f32 * size_info.cell_width()).max(1.0);
+                ((x - size_info.padding_x()) / w).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO)
+            },
+            SplitDirection::Horizontal => {
+                let h = (size_info.screen_lines() as f32 * size_info.cell_height()).max(1.0);
+                ((y - size_info.padding_top()) / h).clamp(MIN_SPLIT_RATIO, MAX_SPLIT_RATIO)
+            },
+        }
     }
 }
 
@@ -201,6 +244,9 @@ pub struct TabSplit {
     pub direction: SplitDirection,
     pub secondary: SecondaryPane,
     pub active_secondary: bool,
+    pub ratio: f32,
+    pub zoomed: bool,
+    pub dragging_divider: bool,
 }
 
 #[cfg(test)]

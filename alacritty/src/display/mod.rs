@@ -1114,10 +1114,16 @@ impl Display {
         }
 
         if let Some(split) = active_split {
-            if let Some(layout) = crate::panes::SplitLayout::compute(&size_info, split.direction) {
-                self.damage_tracker.frame().mark_fully_damaged();
-                self.damage_tracker.next_frame().mark_fully_damaged();
-                self.draw_split_pane(config, &metrics, split, &layout);
+            if !split.zoomed {
+                if let Some(layout) = crate::panes::SplitLayout::compute_with_ratio(
+                    &size_info,
+                    split.direction,
+                    split.ratio,
+                ) {
+                    self.damage_tracker.frame().mark_fully_damaged();
+                    self.damage_tracker.next_frame().mark_fully_damaged();
+                    self.draw_split_pane(config, &metrics, split, &layout);
+                }
             }
         }
 
@@ -1245,6 +1251,7 @@ impl Display {
         let grid = term.grid();
         let rows = grid.screen_lines().min(layout.secondary_dims.screen_lines);
         let cols = grid.columns().min(layout.secondary_dims.columns);
+        let display_offset = grid.display_offset() as i32;
         let cursor_point = grid.cursor.point;
 
         let mut rects = Vec::with_capacity(rows * 2 + 6);
@@ -1281,7 +1288,7 @@ impl Display {
         // Collect per-cell non-default backgrounds and text runs.
         let mut row_runs: Vec<(f32, f32, f32, Rgb, Rgb, String)> = Vec::new();
         for row in 0..rows {
-            let line = Line(row as i32);
+            let line = Line(row as i32 - display_offset);
             let y = layout.secondary_rect.y + row as f32 * cell_h;
 
             let mut run_start_col = 0usize;
@@ -1350,10 +1357,14 @@ impl Display {
             }
         }
 
-        // Draw cursor block in the secondary pane when inside bounds.
-        let cursor_row = cursor_point.line.0;
+        // Draw cursor block in the secondary pane when inside bounds and not scrolled back.
+        let cursor_row = cursor_point.line.0 + display_offset;
         let cursor_col = cursor_point.column.0;
-        if cursor_row >= 0 && (cursor_row as usize) < rows && cursor_col < cols {
+        if display_offset == 0
+            && cursor_row >= 0
+            && (cursor_row as usize) < rows
+            && cursor_col < cols
+        {
             let cx = layout.secondary_rect.x + cursor_col as f32 * cell_w;
             let cy = layout.secondary_rect.y + cursor_row as f32 * cell_h;
             let cursor_alpha = if split.active_secondary { 0.85 } else { 0.25 };

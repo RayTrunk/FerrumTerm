@@ -232,6 +232,7 @@ pub enum Action {
     SplitPaneVertical,
     SplitPaneHorizontal,
     FocusNextPane,
+    TogglePaneZoom,
     ClosePane,
     ClearTerminal,
 
@@ -592,6 +593,7 @@ fn common_keybindings() -> Vec<KeyBinding> {
         "d",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::SplitPaneVertical;
         "e",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::SplitPaneHorizontal;
         "o",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::FocusNextPane;
+        "z",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::TogglePaneZoom;
         "x",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::ClosePane;
         "l",    ModifiersState::CONTROL | ModifiersState::SHIFT; Action::ClearTerminal;
     )
@@ -624,6 +626,7 @@ pub fn platform_key_bindings() -> Vec<KeyBinding> {
         "d",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::SplitPaneVertical;
         "e",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::SplitPaneHorizontal;
         "o",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::FocusNextPane;
+        "z",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::TogglePaneZoom;
         "x",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::ClosePane;
         "l",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::ClearTerminal;
         "]",    ModifiersState::SUPER | ModifiersState::SHIFT;                 Action::SelectNextTab;

@@ -24,6 +24,7 @@ pub enum PaletteAction {
     ConnectSshHost(String),
     SplitPaneVertical,
     SplitPaneHorizontal,
+    TogglePaneZoom,
     ClosePane,
     ClearTerminal,
 }
@@ -209,6 +210,12 @@ pub fn build_palette_items(
             category: "Pane",
             shortcut: Some("Ctrl+Shift+E"),
             action: PaletteAction::SplitPaneHorizontal,
+        },
+        PaletteItem {
+            label: "Toggle Pane Zoom".into(),
+            category: "Pane",
+            shortcut: Some("Ctrl+Shift+Z"),
+            action: PaletteAction::TogglePaneZoom,
         },
         PaletteItem {
             label: "Close Active Pane".into(),
