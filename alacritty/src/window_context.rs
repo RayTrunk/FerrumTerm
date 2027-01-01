@@ -518,7 +518,23 @@ impl WindowContext {
             );
         }
 
-        self.dirty = true;
+        self.display.pending_update.dirty = true;
+        self.flush_message_bar_layout();
+    }
+
+    /// Remove any SSH close notice banner and immediately reclaim its bottom viewport row.
+    pub fn dismiss_ssh_notice(&mut self) {
+        if !self.message_buffer.is_empty() {
+            self.message_buffer.remove_target(crate::ssh::LOG_TARGET_SSH);
+            self.display.pending_update.dirty = true;
+            self.flush_message_bar_layout();
+        }
+    }
+
+    /// Immediately flush pending `DisplayUpdate` so `MessageBuffer` lines reserve/release bottom space.
+    pub fn flush_message_bar_layout(&mut self) {
+        let old_is_searching = self.tabs.active().search_state.history_index.is_some();
+        self.flush_pending_display_update(old_is_searching);
     }
 
     /// Handle a terminal `Exit` event for `tab_id`.
@@ -575,7 +591,10 @@ impl WindowContext {
             || tab.split.as_ref().is_some_and(|s| s.secondary.ssh_state.active_ssh_pid.is_some());
         if !has_ssh {
             self.close_confirm.clear();
-            self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
+            if !self.message_buffer.is_empty() {
+                self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
+                self.display.pending_update.dirty = true;
+            }
             return true;
         }
 
@@ -583,6 +602,7 @@ impl WindowContext {
         let title = tab.display_title();
         if self.close_confirm.check_or_arm(target, Instant::now()) {
             self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
+            self.display.pending_update.dirty = true;
             return true;
         }
 
@@ -593,6 +613,7 @@ impl WindowContext {
         );
         msg.set_target(LOG_TARGET_CLOSE_CONFIRM.into());
         self.message_buffer.push(msg);
+        self.display.pending_update.dirty = true;
         self.dirty = true;
         false
     }
@@ -620,6 +641,7 @@ impl WindowContext {
 
         if self.close_confirm.check_or_arm(CloseTarget::Window, Instant::now()) {
             self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
+            self.display.pending_update.dirty = true;
             return true;
         }
 
@@ -635,6 +657,7 @@ impl WindowContext {
         let mut msg = Message::new(warning, MessageType::Warning);
         msg.set_target(LOG_TARGET_CLOSE_CONFIRM.into());
         self.message_buffer.push(msg);
+        self.display.pending_update.dirty = true;
         self.dirty = true;
         false
     }
@@ -992,6 +1015,7 @@ impl WindowContext {
                     Message::new(format!("[{tab_title}] {title}: {body}"), MessageType::Info);
                 msg.set_target(crate::notifications::LOG_TARGET_NOTIFICATION.into());
                 self.message_buffer.push(msg);
+                self.display.pending_update.dirty = true;
                 self.dirty = true;
             },
             TerminalEvent::Wakeup

@@ -505,8 +505,7 @@ impl ApplicationHandler<Event> for Processor {
             },
             (EventType::SshNoticeDismiss, Some(window_id)) => {
                 if let Some(window_context) = self.windows.get_mut(window_id) {
-                    window_context.message_buffer.remove_target(crate::ssh::LOG_TARGET_SSH);
-                    window_context.dirty = true;
+                    window_context.dismiss_ssh_notice();
                     if window_context.display.window.has_frame {
                         window_context.display.window.request_redraw();
                     }
@@ -2014,6 +2013,7 @@ impl input::Processor<EventProxy, ActionContext<'_, Notifier, EventProxy>> {
                         );
                         msg.set_target(crate::notifications::LOG_TARGET_NOTIFICATION.into());
                         self.ctx.message_buffer.push(msg);
+                        self.ctx.display.pending_update.dirty = true;
                         *self.ctx.dirty = true;
                     },
                     TerminalEvent::MouseCursorDirty => self.reset_mouse_cursor(),
