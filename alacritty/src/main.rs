@@ -54,6 +54,7 @@ mod settings;
 mod ssh;
 mod string;
 mod tabs;
+mod updater;
 mod window_context;
 
 mod gl {

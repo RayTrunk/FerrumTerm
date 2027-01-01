@@ -599,6 +599,90 @@ impl WindowContext {
         self.close_tab_at(idx)
     }
 
+    /// Check GitHub Releases on a background thread; when `install_if_available` is true,
+    /// downloads, verifies SHA-256, and launches the Setup installer automatically.
+    fn trigger_github_update_check(
+        &mut self,
+        event_proxy: &EventLoopProxy<Event>,
+        install_if_available: bool,
+    ) {
+        let proxy = event_proxy.clone();
+        let window_id = self.id();
+        let current = env!("CARGO_PKG_VERSION").to_owned();
+
+        let mut start_msg = Message::new(
+            format!("Checking GitHub for FerrumTerm updates (current v{current})..."),
+            MessageType::Info,
+        );
+        start_msg.set_target(crate::updater::LOG_TARGET_UPDATE.into());
+        self.message_buffer.remove_target(crate::updater::LOG_TARGET_UPDATE);
+        self.message_buffer.push(start_msg);
+        self.display.pending_update.dirty = true;
+        self.flush_message_bar_layout();
+
+        std::thread::Builder::new()
+            .name("ferrumterm-updater".into())
+            .spawn(move || {
+                let send = |text: String, ty: MessageType| {
+                    let mut msg = Message::new(text, ty);
+                    msg.set_target(crate::updater::LOG_TARGET_UPDATE.into());
+                    let _ = proxy.send_event(Event::new(EventType::Message(msg), window_id));
+                };
+
+                match crate::updater::check_latest_release_sync(&current) {
+                    Ok(Some(info)) => {
+                        if !install_if_available {
+                            send(
+                                format!(
+                                    "FerrumTerm v{} is available! Run 'Check & Install GitHub Update' in Ctrl+Shift+P.",
+                                    info.version
+                                ),
+                                MessageType::Info,
+                            );
+                            return;
+                        }
+                        send(
+                            format!(
+                                "Downloading FerrumTerm v{} installer (verifying SHA-256)...",
+                                info.version
+                            ),
+                            MessageType::Info,
+                        );
+                        match crate::updater::download_and_verify_installer(&info) {
+                            Ok(path) => match crate::updater::launch_installer(&path) {
+                                Ok(()) => send(
+                                    format!(
+                                        "Launched FerrumTerm v{} Setup installer.",
+                                        info.version
+                                    ),
+                                    MessageType::Info,
+                                ),
+                                Err(err) => send(
+                                    format!("Update downloaded, failed to launch: {err}"),
+                                    MessageType::Warning,
+                                ),
+                            },
+                            Err(err) => send(
+                                format!(
+                                    "Auto-download failed ({err}). Visit {}",
+                                    info.html_url
+                                ),
+                                MessageType::Warning,
+                            ),
+                        }
+                    },
+                    Ok(None) => send(
+                        format!("FerrumTerm v{current} is up to date."),
+                        MessageType::Info,
+                    ),
+                    Err(err) => {
+                        send(format!("Update check failed: {err}"), MessageType::Warning);
+                    },
+                }
+            })
+            .ok();
+    }
+
     /// Save open tab titles and working directories to `session.json`.
     pub fn save_current_session(&mut self, show_notice: bool) {
         let active_index = self.tabs.active_index();
@@ -908,6 +992,9 @@ impl WindowContext {
             },
             PaletteAction::RestoreSession => {
                 self.restore_saved_session(event_proxy);
+            },
+            PaletteAction::CheckForUpdates => {
+                self.trigger_github_update_check(event_proxy, true);
             },
         }
     }

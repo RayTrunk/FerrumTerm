@@ -29,6 +29,7 @@ pub enum PaletteAction {
     ClearTerminal,
     SaveSession,
     RestoreSession,
+    CheckForUpdates,
 }
 
 /// Single selectable entry in the Command Palette.
@@ -242,6 +243,12 @@ pub fn build_palette_items(
             category: "Session",
             shortcut: None,
             action: PaletteAction::RestoreSession,
+        },
+        PaletteItem {
+            label: "Check & Install GitHub Update".into(),
+            category: "App",
+            shortcut: None,
+            action: PaletteAction::CheckForUpdates,
         },
         PaletteItem {
             label: "Open Settings".into(),
