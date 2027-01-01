@@ -22,6 +22,8 @@ pub enum PaletteAction {
     ApplyFont(&'static str),
     NewTabWithShell(Option<String>),
     ConnectSshHost(String),
+    ConnectTelnet(crate::connections::TelnetTarget),
+    ConnectSerial(crate::connections::SerialTarget),
     SplitPaneVertical,
     SplitPaneHorizontal,
     TogglePaneZoom,
@@ -47,6 +49,7 @@ pub struct CommandPaletteState {
     pub open: bool,
     pub query: String,
     pub items: Vec<PaletteItem>,
+    pub dynamic_item: Option<PaletteItem>,
     pub filtered: Vec<usize>,
     pub selected: usize,
     pub panel_rect: TabBarRect,
@@ -67,6 +70,7 @@ impl CommandPaletteState {
     pub fn close(&mut self) {
         self.open = false;
         self.query.clear();
+        self.dynamic_item = None;
         self.selected = 0;
         self.panel_rect = TabBarRect::default();
         self.row_rects.clear();
@@ -78,8 +82,16 @@ impl CommandPaletteState {
             .row_rects
             .iter()
             .find_map(|&(pos, rect)| rect.contains(x, y).then_some(pos))?;
-        let item_idx = *self.filtered.get(filtered_pos)?;
-        self.items.get(item_idx).map(|item| item.action.clone())
+        self.item_at_filtered_pos(filtered_pos).map(|item| item.action.clone())
+    }
+
+    fn item_at_filtered_pos(&self, pos: usize) -> Option<&PaletteItem> {
+        let idx = *self.filtered.get(pos)?;
+        if idx == usize::MAX {
+            self.dynamic_item.as_ref()
+        } else {
+            self.items.get(idx)
+        }
     }
 
     /// Append printable characters to the filter query and refresh results.
@@ -122,8 +134,7 @@ impl CommandPaletteState {
 
     /// Return the action for the currently selected filtered item, if any.
     pub fn selected_action(&self) -> Option<PaletteAction> {
-        let item_idx = *self.filtered.get(self.selected)?;
-        self.items.get(item_idx).map(|item| item.action.clone())
+        self.item_at_filtered_pos(self.selected).map(|item| item.action.clone())
     }
 
     /// Return the visible slice of `(filtered_pos, &PaletteItem)` around `self.selected`.
@@ -139,13 +150,41 @@ impl CommandPaletteState {
         };
         let end = (start + MAX_VISIBLE_PALETTE_ROWS).min(total);
         (start..end)
-            .filter_map(|pos| self.filtered.get(pos).and_then(|&idx| self.items.get(idx)).map(|it| (pos, it)))
+            .filter_map(|pos| self.item_at_filtered_pos(pos).map(|it| (pos, it)))
             .collect()
     }
 
     /// Recompute `filtered` indices matching `self.query` (case-insensitive substring + token match).
     fn refilter(&mut self) {
-        let q = self.query.trim().to_lowercase();
+        let raw_trimmed = self.query.trim();
+        let q = raw_trimmed.to_lowercase();
+        self.dynamic_item = None;
+
+        // Dynamic quick-connect parsing for `telnet <host>[:port]` and `serial <COMx> [baud]`.
+        if let Some(rest) = q.strip_prefix("telnet ") {
+            let orig_rest = &raw_trimmed[7..];
+            if let Some(target) = crate::connections::parse_telnet_spec(orig_rest) {
+                self.dynamic_item = Some(PaletteItem {
+                    label: format!("Connect Telnet: {}:{}", target.host, target.port),
+                    category: "Telnet",
+                    shortcut: None,
+                    action: PaletteAction::ConnectTelnet(target),
+                });
+            }
+            let _ = rest;
+        } else if let Some(rest) = q.strip_prefix("serial ") {
+            let orig_rest = &raw_trimmed[7..];
+            if let Some(target) = crate::connections::parse_serial_spec(orig_rest) {
+                self.dynamic_item = Some(PaletteItem {
+                    label: format!("Open Serial: {} @ {} 8N1", target.port, target.baud_rate),
+                    category: "Serial",
+                    shortcut: None,
+                    action: PaletteAction::ConnectSerial(target),
+                });
+            }
+            let _ = rest;
+        }
+
         if q.is_empty() {
             self.filtered = (0..self.items.len()).collect();
             self.selected = 0;
@@ -176,7 +215,11 @@ impl CommandPaletteState {
             .collect();
 
         scored.sort_by_key(|&(rank, idx)| (rank, idx));
-        self.filtered = scored.into_iter().map(|(_, idx)| idx).collect();
+        self.filtered = Vec::with_capacity(scored.len() + usize::from(self.dynamic_item.is_some()));
+        if self.dynamic_item.is_some() {
+            self.filtered.push(usize::MAX);
+        }
+        self.filtered.extend(scored.into_iter().map(|(_, idx)| idx));
         if self.selected >= self.filtered.len() {
             self.selected = 0;
         }
@@ -188,6 +231,7 @@ pub fn build_palette_items(
     tab_titles: &[String],
     shells: &[ShellOption],
     ssh_hosts: &[crate::ssh::SshHostEntry],
+    serial_ports: &[String],
 ) -> Vec<PaletteItem> {
     let mut items = vec![
         PaletteItem {
@@ -285,6 +329,20 @@ pub fn build_palette_items(
         });
     }
 
+    for port in serial_ports {
+        for &baud_rate in &[115_200u32, 9_600u32] {
+            items.push(PaletteItem {
+                label: format!("Serial: {port} @ {baud_rate} 8N1"),
+                category: "Serial",
+                shortcut: None,
+                action: PaletteAction::ConnectSerial(crate::connections::SerialTarget {
+                    port: port.clone(),
+                    baud_rate,
+                }),
+            });
+        }
+    }
+
     for (idx, preset) in THEME_PRESETS.iter().enumerate() {
         items.push(PaletteItem {
             label: format!("Theme: {}", preset.name),
@@ -312,7 +370,7 @@ mod tests {
 
     #[test]
     fn palette_filters_ranks_and_navigates_actions() {
-        let items = build_palette_items(&["PowerShell".into(), "SSH Prod".into()], &[], &[]);
+        let items = build_palette_items(&["PowerShell".into(), "SSH Prod".into()], &[], &[], &[]);
         let mut palette = CommandPaletteState::default();
         palette.open_with(items);
         assert!(palette.open);
@@ -329,7 +387,7 @@ mod tests {
 
     #[test]
     fn palette_handles_font_search_and_selection_wrap() {
-        let items = build_palette_items(&["Tab 1".into()], &[], &[]);
+        let items = build_palette_items(&["Tab 1".into()], &[], &[], &[]);
         let mut palette = CommandPaletteState::default();
         palette.open_with(items);
 

@@ -396,6 +396,14 @@ pub struct EventLoopSender {
 }
 
 impl EventLoopSender {
+    /// Create a standalone `(EventLoopSender, Receiver<Msg>)` pair for custom I/O backends
+    /// (such as native Telnet or Serial COM-port sessions) that plug directly into `Notifier`.
+    pub fn standalone_channel() -> io::Result<(Self, Receiver<Msg>)> {
+        let (sender, receiver) = mpsc::channel();
+        let poller = Arc::new(Poller::new()?);
+        Ok((Self { sender, poller }, receiver))
+    }
+
     pub fn send(&self, msg: Msg) -> Result<(), EventLoopSendError> {
         self.sender.send(msg).map_err(EventLoopSendError::Send)?;
         self.poller.notify().map_err(EventLoopSendError::Io)

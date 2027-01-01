@@ -599,6 +599,103 @@ impl WindowContext {
         self.close_tab_at(idx)
     }
 
+    /// Open a native Telnet session in a new tab.
+    fn create_telnet_tab(
+        &mut self,
+        target: crate::connections::TelnetTarget,
+        event_proxy: &EventLoopProxy<Event>,
+    ) {
+        self.commit_tab_rename();
+        self.close_profile_menu();
+        let id = self.tabs.next_id();
+        let title = target.display_title();
+        let proxy = EventProxy::new(event_proxy.clone(), self.id(), id);
+        let mut terminal = Term::new(self.config.term_options(), &self.display.size_info, proxy.clone());
+        terminal.is_focused = self.window_focused;
+        let terminal = Arc::new(FairMutex::new(terminal));
+
+        match crate::connections::spawn_telnet_session(
+            target,
+            self.display.size_info.into(),
+            Arc::clone(&terminal),
+            proxy,
+        ) {
+            Ok(notifier) => {
+                let tab = Tab {
+                    id,
+                    terminal,
+                    notifier,
+                    title,
+                    custom_title: None,
+                    search_state: Default::default(),
+                    inline_search_state: Default::default(),
+                    cursor_blink_timed_out: Default::default(),
+                    ssh_state: Default::default(),
+                    working_directory: None,
+                    split: None,
+                    #[cfg(windows)]
+                    shell_pid: None,
+                    #[cfg(not(windows))]
+                    master_fd: 0,
+                    #[cfg(not(windows))]
+                    shell_pid: 0,
+                };
+                let old_active_id = self.tabs.active().id;
+                self.tabs.push_and_activate(tab);
+                self.sync_active_tab_state(Some(old_active_id));
+            },
+            Err(err) => {
+                error!("Failed to open Telnet session: {err}");
+            },
+        }
+    }
+
+    /// Open a native Windows Serial COM-port session in a new tab.
+    fn create_serial_tab(
+        &mut self,
+        target: crate::connections::SerialTarget,
+        event_proxy: &EventLoopProxy<Event>,
+    ) {
+        self.commit_tab_rename();
+        self.close_profile_menu();
+        let id = self.tabs.next_id();
+        let title = target.display_title();
+        let proxy = EventProxy::new(event_proxy.clone(), self.id(), id);
+        let mut terminal = Term::new(self.config.term_options(), &self.display.size_info, proxy.clone());
+        terminal.is_focused = self.window_focused;
+        let terminal = Arc::new(FairMutex::new(terminal));
+
+        match crate::connections::spawn_serial_session(target, Arc::clone(&terminal), proxy) {
+            Ok(notifier) => {
+                let tab = Tab {
+                    id,
+                    terminal,
+                    notifier,
+                    title,
+                    custom_title: None,
+                    search_state: Default::default(),
+                    inline_search_state: Default::default(),
+                    cursor_blink_timed_out: Default::default(),
+                    ssh_state: Default::default(),
+                    working_directory: None,
+                    split: None,
+                    #[cfg(windows)]
+                    shell_pid: None,
+                    #[cfg(not(windows))]
+                    master_fd: 0,
+                    #[cfg(not(windows))]
+                    shell_pid: 0,
+                };
+                let old_active_id = self.tabs.active().id;
+                self.tabs.push_and_activate(tab);
+                self.sync_active_tab_state(Some(old_active_id));
+            },
+            Err(err) => {
+                error!("Failed to open Serial session: {err}");
+            },
+        }
+    }
+
     /// Check GitHub Releases on a background thread; when `install_if_available` is true,
     /// downloads, verifies SHA-256, and launches the Setup installer automatically.
     fn trigger_github_update_check(
@@ -855,7 +952,9 @@ impl WindowContext {
         let tab_titles: Vec<String> = self.tabs.tabs_mut().iter().map(Tab::display_title).collect();
         let shells = settings::shells::detect_available_shells();
         let ssh_hosts = crate::ssh::load_ssh_config_hosts();
-        let items = crate::palette::build_palette_items(&tab_titles, &shells, &ssh_hosts);
+        let serial_ports = crate::connections::detect_serial_ports();
+        let items =
+            crate::palette::build_palette_items(&tab_titles, &shells, &ssh_hosts, &serial_ports);
         self.command_palette.open_with(items);
         self.display.window.set_mouse_visible(true);
         self.dirty = true;
@@ -954,6 +1053,12 @@ impl WindowContext {
                     vec![alias],
                 ));
                 self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
+            },
+            PaletteAction::ConnectTelnet(target) => {
+                self.create_telnet_tab(target, event_proxy);
+            },
+            PaletteAction::ConnectSerial(target) => {
+                self.create_serial_tab(target, event_proxy);
             },
             PaletteAction::ApplyTheme(preset_idx) => {
                 if let Some(preset) = settings::presets::THEME_PRESETS.get(preset_idx) {
