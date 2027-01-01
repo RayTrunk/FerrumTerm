@@ -49,6 +49,7 @@ mod panic;
 mod polling;
 mod renderer;
 mod scheduler;
+mod session;
 mod settings;
 mod ssh;
 mod string;

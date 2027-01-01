@@ -599,6 +599,79 @@ impl WindowContext {
         self.close_tab_at(idx)
     }
 
+    /// Save open tab titles and working directories to `session.json`.
+    pub fn save_current_session(&mut self, show_notice: bool) {
+        let active_index = self.tabs.active_index();
+        let tabs = self
+            .tabs
+            .tabs_mut()
+            .iter()
+            .map(|tab| crate::session::SavedTab {
+                custom_title: tab.custom_title.clone(),
+                working_directory: tab.working_directory.clone(),
+            })
+            .collect();
+        let session = crate::session::SavedSession { tabs, active_index };
+        if let Err(err) = crate::session::save_default_session(&session) {
+            log::warn!("Failed to save session: {err}");
+        } else if show_notice {
+            let mut msg = Message::new(
+                format!("Saved session ({} tab(s)).", session.tabs.len()),
+                MessageType::Info,
+            );
+            msg.set_target("ferrumterm_session".into());
+            self.message_buffer.remove_target("ferrumterm_session");
+            self.message_buffer.push(msg);
+            self.display.pending_update.dirty = true;
+            self.flush_message_bar_layout();
+        }
+    }
+
+    /// Restore tabs from the last saved `session.json`.
+    fn restore_saved_session(&mut self, event_proxy: &EventLoopProxy<Event>) {
+        let Some(session) = crate::session::load_default_session() else {
+            let mut msg = Message::new("No saved session found.".into(), MessageType::Info);
+            msg.set_target("ferrumterm_session".into());
+            self.message_buffer.remove_target("ferrumterm_session");
+            self.message_buffer.push(msg);
+            self.display.pending_update.dirty = true;
+            self.flush_message_bar_layout();
+            return;
+        };
+
+        let old_active_id = self.tabs.active().id;
+        let mut restored = 0usize;
+        for saved in session.tabs {
+            let id = self.tabs.next_id();
+            if let Ok(mut tab) = Self::spawn_tab(
+                id,
+                &self.display,
+                &self.config,
+                &self.window_options,
+                None,
+                saved.working_directory,
+                event_proxy.clone(),
+                self.window_focused,
+            ) {
+                tab.custom_title = saved.custom_title;
+                self.tabs.push_and_activate(tab);
+                restored += 1;
+            }
+        }
+        if restored > 0 {
+            self.sync_active_tab_state(Some(old_active_id));
+            let mut msg = Message::new(
+                format!("Restored {restored} tab(s) from saved session."),
+                MessageType::Info,
+            );
+            msg.set_target("ferrumterm_session".into());
+            self.message_buffer.remove_target("ferrumterm_session");
+            self.message_buffer.push(msg);
+            self.display.pending_update.dirty = true;
+            self.flush_message_bar_layout();
+        }
+    }
+
     /// Guard closing a tab that has an active SSH session; requires a second close within 4s.
     fn confirm_tab_close(&mut self, index: usize) -> bool {
         let Some(tab) = self.tabs.tabs_mut().get(index) else {
@@ -651,12 +724,14 @@ impl WindowContext {
             })
             .count();
         if tab_count <= 1 && ssh_count == 0 {
+            self.save_current_session(false);
             self.close_confirm.clear();
             self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
             return true;
         }
 
         if self.close_confirm.check_or_arm(CloseTarget::Window, Instant::now()) {
+            self.save_current_session(false);
             self.message_buffer.remove_target(LOG_TARGET_CLOSE_CONFIRM);
             self.display.pending_update.dirty = true;
             return true;
@@ -827,6 +902,12 @@ impl WindowContext {
             PaletteAction::ClearTerminal => {
                 self.tab_commands.push(TabCommand::ClearTerminal);
                 self.flush_tab_and_display_updates(active_tab_id, old_is_searching, event_proxy);
+            },
+            PaletteAction::SaveSession => {
+                self.save_current_session(true);
+            },
+            PaletteAction::RestoreSession => {
+                self.restore_saved_session(event_proxy);
             },
         }
     }

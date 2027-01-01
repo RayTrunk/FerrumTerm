@@ -27,6 +27,8 @@ pub enum PaletteAction {
     TogglePaneZoom,
     ClosePane,
     ClearTerminal,
+    SaveSession,
+    RestoreSession,
 }
 
 /// Single selectable entry in the Command Palette.
@@ -228,6 +230,18 @@ pub fn build_palette_items(
             category: "Terminal",
             shortcut: Some("Ctrl+Shift+L"),
             action: PaletteAction::ClearTerminal,
+        },
+        PaletteItem {
+            label: "Save Current Session".into(),
+            category: "Session",
+            shortcut: None,
+            action: PaletteAction::SaveSession,
+        },
+        PaletteItem {
+            label: "Restore Saved Session".into(),
+            category: "Session",
+            shortcut: None,
+            action: PaletteAction::RestoreSession,
         },
         PaletteItem {
             label: "Open Settings".into(),
